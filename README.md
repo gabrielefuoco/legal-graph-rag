@@ -1,6 +1,6 @@
 # ⚖️ Legal GraphRAG
 
-*Sistemi di Retrieval-Augmented Generation (RAG) per il dominio giuridico italiano: Knowledge Graph, Vector Search, orchestrazione agentica e generative AI*
+*Retrieval-Augmented Generation (RAG) systems for the Italian legal domain: knowledge graph, vector search, agentic orchestration and generative AI*
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-blue)
 ![Neo4j](https://img.shields.io/badge/Database-Neo4j%205.26-008CC1)
@@ -9,188 +9,190 @@
 ![Architecture](https://img.shields.io/badge/Orchestration-LangGraph-purple)
 ![Deployment](https://img.shields.io/badge/Deploy-100%25%20On--Premise%20%2F%20Air--Gapped-success)
 
-**Legal GraphRAG** è un framework avanzato di *Modular RAG* neuro-simbolico progettato specificamente per il dominio legislativo italiano (*Civil Law*). Il sistema supera i quattro limiti strutturali del *Naive RAG* in ambito forense (perdita del contesto gerarchico, divario lessicale, cecità ai rinvii normativi e amnesia vigenziale) unificando in un unico motore transazionale su **Neo4j** la rappresentazione formale degli atti (**Akoma Ntoso / NIR** e modello **FRBR**), il vocabolario controllato istituzionale (**Thesaurus TESEO** del Senato), la ricerca vettoriale densa (**HNSW**) e la ricerca lessicale (**BM25**), orchestrati da un ciclo agentico auto-riflessivo su **LangGraph**.
+**Legal GraphRAG** is a neuro-symbolic *Modular RAG* framework built specifically for Italian legislation (*Civil Law*). It answers the four structural limits of *Naive RAG* in the legal domain — loss of hierarchical context, lexical gap, blindness to cross-references, and in-force amnesia — by unifying, inside a single transactional engine on **Neo4j**, the formal representation of legal acts (**Akoma Ntoso / NIR** and the **FRBR** model), the institutional controlled vocabulary (**Thesaurus TESEO** of the Senate), dense vector search (**HNSW**) and lexical search (**BM25**), orchestrated by a self-reflective agentic loop on **LangGraph**.
 
 ---
 
-## 🌟 Caratteristiche Principali e Pilastri Architetturali
+## 🌟 Main Features and Architectural Pillars
 
-### 1. 🏛️ Pipeline ETL Asincrona e Parsing Deterministico
-- **Ingestione Non-Bloccante Multi-Sorgente**: Acquisizione asincrona (`asyncio` / `aiohttp`) con *Exponential Backoff*, *Full Jitter* e *Circuit Breaker* dalle quattro fonti primarie dello Stato: **Normattiva** (macchina a 7 stati di polling), **Thesaurus TESEO** (estrazione SPARQL paginata SKOS/RDF), **Camera e Senato** (*Iter Legis* via Linked Open Data) e **Corte Costituzionale** (sindacato di legittimità).
-- **DFS Context Injection (`AknParser`)**: Scansione deterministica dell'albero XML (*Akoma Ntoso 3.0* e *NIR 2.2*) tramite visita in profondità (DFS). Ogni comma (`:Expression`) viene arricchito con la catena ordinamentale dei nodi padre (`Libro > Titolo > Capo > Articolo + Rubrica`), azzerando il fenomeno del *Context Loss*.
-- **Linearizzazione Duale delle Tabelle**: Le tabelle normative vengono gestite come nodi atomici con doppia rappresentazione: formattazione **GitHub Flavored Markdown** (`text_display`) per la leggibilità dell'utente a schermo e **serializzazione discorsiva soggetto-attributo-valore** (`text_vector`) per massimizzare la precisione dell'embedding vettoriale.
-- **Fast Ontology Matching (Aho-Corasick)**: Ancoraggio dei commi agli oltre 40.000 descrittori del Thesaurus TESEO in tempo lineare $O(N + M)$ tramite automa a stati finiti, combinato con uno score ibrido lessicale-semantico ($\alpha = 0.3$, soglia $\tau = 0.45$) per istanziare archi pesati `:HAS_TOPIC`.
-- **Validazione Pydantic V2 e Idempotenza**: Tipizzazione rigorosa tramite DTO e generazione deterministica degli ID primari con hashing crittografico SHA-256 sull'URN NIR (`urn:nir:stato:...`), garantendo caricamenti transazionali `MERGE` idempotenti.
+### 1. 🏛️ Asynchronous ETL Pipeline and Deterministic Parsing
+- **Non-Blocking Multi-Source Ingestion**: asynchronous acquisition (`asyncio` / `aiohttp`) with *Exponential Backoff*, *Full Jitter* and *Circuit Breaker* from the four primary sources of the Italian State: **Normattiva** (7-state polling machine), **Thesaurus TESEO** (paginated SKOS/RDF SPARQL extraction), **Camera and Senate** (*Iter Legis* via Linked Open Data) and **Corte Costituzionale** (constitutional review).
+- **DFS Context Injection (`AknParser`)**: deterministic scan of the XML tree (*Akoma Ntoso 3.0* and *NIR 2.2*) through depth-first traversal. Every paragraph (`:Expression`) is enriched with the ordinance chain of its parent nodes (`Book > Title > Chapter > Article + Heading`), removing *Context Loss* entirely.
+- **Dual Linearisation of Tables**: normative tables are treated as atomic nodes with two representations: **GitHub Flavored Markdown** formatting (`text_display`) for on-screen readability and **discursive subject-attribute-value serialisation** (`text_vector`) to maximise embedding precision.
+- **Fast Ontology Matching (Aho-Corasick)**: paragraphs are anchored to the more than 40,000 descriptors of the TESEO Thesaurus in linear time $O(N + M)$ via a finite-state automaton, combined with a hybrid lexical-semantic score ($\alpha = 0.3$, threshold $\tau = 0.45$) to instantiate weighted `:HAS_TOPIC` edges.
+- **Pydantic V2 Validation and Idempotency**: strict typing through DTOs and deterministic primary-ID generation with SHA-256 cryptographic hashing over the NIR URN (`urn:nir:stato:...`), ensuring idempotent transactional `MERGE` loads.
 
-### 2. 🔍 Motore di Retrieval Ibrido Parallelo e Grafo Additivo
-- **Ricerca Parallela a Tre Canali su Neo4j**:
-  1. **Vector Search (HNSW)**: Embedding densi a **1024 dimensioni** (`qwen3-embedding:0.6b`) con istruzione asimmetrica lato query.
-  2. **BM25 Keyword Search (Lucene)**: Match esatto per codici alfanumerici, estremi di legge e tecnicismi giuridici.
-  3. **Graph Semantic Search (TESEO)**: Navigazione topologica delle relazioni `:HAS_TOPIC` (calibrata con `TESEO_DENSE_THRESHOLD = 0.60` e `TESEO_MAX_CONCEPTS = 3`).
-- **Weighted RRF con Deduplicazione Intra-Canale**: Unificazione delle graduatorie eterogenee tramite *Weighted Reciprocal Rank Fusion* ($k=60$, pesi $W_{\text{vector}}=1.0, W_{\text{bm25}}=1.0, W_{\text{graph}}=1.2$) previa deduplicazione per canale (`_deduplicate_channel`) per neutralizzare i percorsi multipli `:PART_OF`.
-- **Principio del Grafo Additivo (`PRIORITY_BASE_CHUNKS = 6`)**: I migliori candidati estratti dai canali testuali costituiscono una quota protetta inviolabile che l'arricchimento relazionale non può scalzare, garantendo **zero regressioni** sulle query dirette.
-- **Work-level Merging (Super-Chunking) e Topology Expansion**: Ricomposizione ordinata dei commi contigui dello stesso atto in *Super-Chunk* organici (abbattendo del **36.4%** i token di overhead e mitigando il *Lost in the Middle*) ed espansione orizzontale sui commi adiacenti (`:NEXT`) e sulle rubriche padre (`:PART_OF`) entro un budget di 6.000 caratteri.
+### 2. 🔍 Parallel Hybrid Retrieval Engine and Additive Graph
+- **Three-Channel Parallel Search on Neo4j**:
+  1. **Vector Search (HNSW)**: dense embeddings at **1024 dimensions** (`qwen3-embedding:0.6b`) with an asymmetric instruction on the query side.
+  2. **BM25 Keyword Search (Lucene)**: exact match for alphanumeric codes, legal extremes and legal jargon.
+  3. **Graph Semantic Search (TESEO)**: topological navigation of `:HAS_TOPIC` relations (calibrated with `TESEO_DENSE_THRESHOLD = 0.60` and `TESEO_MAX_CONCEPTS = 3`).
+- **Weighted RRF with Intra-Channel Deduplication**: merging of heterogeneous rankings through *Weighted Reciprocal Rank Fusion* ($k=60$ by default, weights $W_{\text{vector}}=1.0, W_{\text{bm25}}=1.0, W_{\text{graph}}=1.2$; the evaluated configuration uses $k=40$ and $W_{\text{vector}}=1.5$ — see the note in [Experimental validation](#-experimental-validation-and-results-graphrag-prod-v1)) after per-channel deduplication (`_deduplicate_channel`) to neutralise multiple `:PART_OF` paths.
+- **Additive Graph Principle (`PRIORITY_BASE_CHUNKS = 6`)**: the best candidates from the textual channels form an inviolable protected quota that relational enrichment cannot displace, guaranteeing **zero regressions** on direct queries.
+- **Work-level Merging (Super-Chunking) and Topology Expansion**: ordered recomposition of contiguous paragraphs of the same act into organic *Super-Chunks* (cutting token overhead by **36.4%** and mitigating *Lost in the Middle*) plus horizontal expansion onto adjacent paragraphs (`:NEXT`) and parent headings (`:PART_OF`) within a 6,000-character budget.
 
-### 3. ⏳ Temporal RAG e Gestione della Multivigenza
-- **Principio *Tempus Regit Actum***: Tracciamento nativo degli intervalli di vigenza $I_d = [t_{\text{start}}, t_{\text{end}})$ sui nodi `:Expression` e modellazione dell'algebra delle novelle legislative tramite archi `:MODIFIES` (`SUBSTITUTION`, `INSERTION`, `REPEAL`).
-- **Soft Semantic Tagging (Abrogation Marking)**: Anziché eliminare fisicamente le norme storiche (impedendo la consulenza retroattiva) o penalizzare testi risalenti ma vigenti (es. Codice Civile del 1942), il sistema inietta in testa al testo il marcatore esplicito `[ATTENZIONE: NORMA ABROGATA IL YYYY-MM-DD]`, preservando il diritto transitorio e azzerando le allucinazioni diacroniche.
+### 3. ⏳ Temporal RAG and Multi-Version Management
+- ***Tempus Regit Actum* Principle**: native tracking of validity intervals $I_d = [t_{\text{start}}, t_{\text{end}})$ on `:Expression` nodes and modelling of the algebra of legislative amendments through `:MODIFIES` edges (`SUBSTITUTION`, `INSERTION`, `REPEAL`).
+- **Soft Semantic Tagging (Abrogation Marking)**: instead of physically deleting historical rules (which would prevent retroactive advice) or penalising old but still in-force texts (e.g. the 1942 Civil Code), the system injects an explicit marker at the head of the text: `[ATTENZIONE: NORMA ABROGATA IL YYYY-MM-DD]`, preserving transitional law and eliminating diachronic hallucinations.
 
-### 4. 🤖 Orchestrazione Agentica LangGraph e Risolutore Simbolico
-- **Compilatore Neuro-Simbolico di Rinvii (`resolver.py`)**: Intercetta in **12 ms** i riferimenti normativi espliciti nella query (es. *"art. 24 della legge 241/1990"*) tramite pattern regex certificati, sintetizza l'URN NIR canonico ed esegue il lookup diretto su Neo4j, superando la cecità lessicale degli indici tradizionali.
-- **Espansione Citazionale Multi-Hop Guidata da Embedding (`CitationExpander`)**: Navigazione controllata lungo le oltre **21.415 relazioni `:CITES`** con vincolo rigido `MAX_CITATION_HOPS = 1` (per prevenire l'esplosione combinatoria delle reti *Scale-Free*). Per i rinvii a interi atti (`:Work`), ordina dinamicamente al volo gli articoli dell'atto citato per similarità coseno rispetto alla query (`CITATION_EXPANSION_PER_ACT = 3`).
-- **Loop Auto-Riflessivo (Self-Reflective RAG)**: Un supervisore neurale strutturato Pydantic (**Retrieval Grader** a $T=0.0$) valuta la pertinenza dei frammenti estratti; in caso di insufficienza probatoria, attiva il **Query Rewriter** ($T=0.3$) con convergenza garantita entro $M \le 5$ iterazioni massime.
-- **Sintesi Grounded e Deontologia Forense**: Generazione tramite `Qwen3.5:4b` in *Direct Stuffing* fino a **64.000 caratteri** (evitando la perdita informativa del Map-Reduce), con obbligo di citazione formale `[Atto, Articolo]`, *Citation Consistency Audit* e politica di **Negative Rejection** (fallback sicuro a zero allucinazioni in assenza di fonti).
+### 4. 🤖 LangGraph Agentic Orchestration and Symbolic Resolver
+- **Neuro-Symbolic Cross-Reference Compiler (`resolver.py`)**: intercepts explicit normative references in the query (e.g. *"art. 24 della legge 241/1990"*) in **12 ms** through certified regex patterns, synthesises the canonical NIR URN and performs a direct lookup on Neo4j, overcoming the lexical blindness of traditional indexes.
+- **Embedding-Guided Multi-Hop Citation Expansion (`CitationExpander`)**: controlled navigation along the more than **21,415 `:CITES` relations** with a hard constraint `MAX_CITATION_HOPS = 1` (to prevent the combinatorial explosion of *Scale-Free* networks). For references to whole acts (`:Work`), it dynamically ranks the articles of the cited act by cosine similarity to the query (`CITATION_EXPANSION_PER_ACT = 3`).
+- **Self-Reflective Loop (Self-Reflective RAG)**: a Pydantic-structured neural supervisor (**Retrieval Grader** at $T=0.0$) evaluates the relevance of retrieved fragments; when evidence is insufficient it activates the **Query Rewriter** ($T=0.3$) with convergence guaranteed within $M \le 5$ maximum iterations.
+- **Grounded Synthesis and Legal Deontology**: generation with `Qwen3.5:4b` in *Direct Stuffing* up to **64,000 characters** (avoiding the information loss of Map-Reduce), with mandatory formal citation `[Atto, Articolo]`, *Citation Consistency Audit* and a **Negative Rejection** policy (safe fallback to zero hallucinations when sources are absent).
 
 ---
 
-## 🕸️ Schema del Knowledge Graph (Neo4j)
+## 🕸️ Knowledge Graph Schema (Neo4j)
 
-Il database unifica grafo di proprietà etichettato (LPG), indice vettoriale HNSW e indice full-text Lucene:
+The database unifies a labelled property graph (LPG), an HNSW vector index and a Lucene full-text index:
 
-- **Nodi**:
-  - `:Work`: Opera legislativa astratta FRBR identificata da URN NIR canonico.
-  - `:StructuralUnit`: Partizioni gerarchiche intermedie (Libro, Parte, Titolo, Capo, Sezione, Articolo).
-  - `:Expression`: Unità precettiva atomica (Comma, Lettera, Tabella) con `text_display`, `text_vector`, `embedding` (1024-d) ed estremi di vigenza.
-  - `:TESEO_Concept`: Concetti del vocabolario controllato SKOS del Senato (`prefLabel`, `altLabels`).
-  - `:Judgement` & `:IterLegisStep`: Pronunce della Corte Costituzionale e passaggi parlamentari dei DDL.
-- **Relazioni**:
-  - `(:Expression)-[:PART_OF]->(:StructuralUnit)-[:PART_OF]->(:Work)` (Gerarchia ordinamentale)
-  - `(:Expression)-[:NEXT]->(:Expression)` (Continuità sequenziale dei commi)
-  - `(:Expression)-[:CITES]->(:Work | :Expression)` (Rinvii normativi espliciti)
-  - `(:Expression)-[:MODIFIES {type}]->(:Expression)` (Novelle legislative: sostituzioni, inserimenti, abrogazioni)
-  - `(:Expression)-[:HAS_TOPIC {score}]->(:TESEO_Concept)` (Ancoraggio ontologico)
+- **Nodes**:
+  - `:Work`: abstract legislative work, FRBR, identified by canonical NIR URN.
+  - `:StructuralUnit`: intermediate hierarchical partitions (Book, Part, Title, Chapter, Section, Article).
+  - `:Expression`: atomic prescriptive unit (Paragraph, Letter, Table) with `text_display`, `text_vector`, `embedding` (1024-d) and validity bounds.
+  - `:TESEO_Concept`: concepts of the Senate's SKOS controlled vocabulary (`prefLabel`, `altLabels`).
+  - `:Judgement` & `:IterLegisStep`: Constitutional Court rulings and parliamentary steps of bills.
+- **Relations**:
+  - `(:Expression)-[:PART_OF]->(:StructuralUnit)-[:PART_OF]->(:Work)` (ordinance hierarchy)
+  - `(:Expression)-[:NEXT]->(:Expression)` (sequential continuity of paragraphs)
+  - `(:Expression)-[:CITES]->(:Work | :Expression)` (explicit normative references)
+  - `(:Expression)-[:MODIFIES {type}]->(:Expression)` (legislative amendments: substitutions, insertions, repeals)
+  - `(:Expression)-[:HAS_TOPIC {score}]->(:TESEO_Concept)` (ontological anchoring)
   - `(:Judgement)-[:INTERPRETS]->(:Work)` & `(:IterLegisStep)-[:ITER_STEP]->(:Work)`
 
 ---
 
-## 📊 Validazione Sperimentale e Risultati (`graphrag-prod-v1`)
+## 📊 Experimental Validation and Results (`graphrag-prod-v1`)
 
-Il sistema è stato validato su un corpus di **6.824 atti normativi**, **30.362 disposizioni atomiche** e oltre **59.000 relazioni** (di cui **21.415 archi `:CITES`**), mediante un benchmark tripartito confrontato con una baseline ibrida convenzionale (Vector + BM25):
+The system was validated on a corpus of **6,824 legal acts**, **30,362 atomic provisions** and more than **59,000 relations** (of which **21,415 `:CITES` edges**), through a three-class benchmark compared against a conventional hybrid baseline (Vector + BM25):
 
-| Classe Benchmark | Configurazione | Recall@10 | MRR | Hit@1 | Sim. Semantica |
+> **Configuration that produces these numbers.** They are not the code defaults: they are the evaluated configuration, the one behind `graphrag-prod-v1`. `RRF_K=40`, `RRF_WEIGHT_VECTOR=1.5`, `RRF_WEIGHT_BM25=1.0`, `RRF_WEIGHT_GRAPH=1.2`, `TESEO_DENSE_THRESHOLD=0.60`, `TESEO_MAX_CONCEPTS=3`, `RERANK_TOP_K=15`, `PRIORITY_BASE_CHUNKS=6`, `MAX_CITATION_HOPS=1`, `CITATION_EXPANSION_PER_ACT=3`. The defaults in `src/config.py` are a different starting point (`RRF_K=60`, `RRF_WEIGHT_VECTOR=1.0`, `TESEO_DENSE_THRESHOLD=0.45`, `TESEO_MAX_CONCEPTS=10`, `RERANK_TOP_K=20`). Reproducing the table requires the variables listed in [`FINAL_RESULTS.md`](FINAL_RESULTS.md) and the winning weights of the grid search in `top_stage1_configs_v2.json`.
+
+| Benchmark class | Configuration | Recall@10 | MRR | Hit@1 | Semantic sim. |
 | :--- | :--- | :---: | :---: | :---: | :---: |
-| **Classe A: Testo sufficiente** ($N=15$)<br>*(Verifica di non-regressione)* | Baseline (Vector + BM25) | 100.00% | 1.0000 | 100.00% | 0.7658 |
+| **Class A: sufficient text** ($N=15$)<br>*(non-regression check)* | Baseline (Vector + BM25) | 100.00% | 1.0000 | 100.00% | 0.7658 |
 | | **Legal GraphRAG** | **100.00%** | **1.0000** | **100.00%** | **0.7667** |
-| **Classe B: Rinvio nominato** ($N=12$)<br>*(Query puntuali `[Atto, Articolo]`)* | Baseline (Vector + BM25) | 0.00% | 0.0000 | 0.00% | 0.2591 |
+| **Class B: named cross-reference** ($N=12$)<br>*(point queries `[Atto, Articolo]`)* | Baseline (Vector + BM25) | 0.00% | 0.0000 | 0.00% | 0.2591 |
 | | **Legal GraphRAG** | **83.33%** | **0.6111** | **41.67%** | **0.6611** *(+155%)* |
-| **Classe C: Multi-hop citazionale** ($N=20$)<br>*(Catene `:CITES` tra atti distinti)* | Baseline (Vector + BM25) | 15.00% | 0.1000 | 5.00% | 0.5115 |
+| **Class C: citation multi-hop** ($N=20$)<br>*(`:CITES` chains across distinct acts)* | Baseline (Vector + BM25) | 15.00% | 0.1000 | 5.00% | 0.5115 |
 | | **Legal GraphRAG** | **30.00%** *(2x)* | **0.2167** *(>2x)* | **15.00%** *(3x)* | **0.5160** |
 
-### ⚡ Performance e Profilo Hardware (100% On-Premise)
-Progettato per rispettare il segreto professionale (Art. 622 c.p.), il GDPR e l'EU AI Act in modalità **Air-Gapped**, l'intero stack gira su una singola GPU consumer **NVIDIA GeForce RTX 3060 (6 GB VRAM)** con KV-Cache quantizzata in `q8_0` (occupazione totale **~5.1 GB VRAM**):
-- **Latenza Infrastruttura IR + Grafo** (TESEO + Embedding + 3 Canali Neo4j + RRF + Resolver + Citation & Topology Expander): **~331 ms**.
-- **Latenza End-to-End Completa** (incluso Grading Pydantic e Generazione con `reasoning=False` a ~80 tok/s): **~2.25 s**.
+### ⚡ Performance and Hardware Profile (100% On-Premise)
+Designed to respect professional secrecy (Art. 622 of the Italian Criminal Code), the GDPR and the EU AI Act in **Air-Gapped** mode, the whole stack runs on a single consumer GPU, an **NVIDIA GeForce RTX 3060 (6 GB VRAM)**, with a `q8_0` quantised KV cache (total occupancy **~5.1 GB VRAM**):
+- **IR + Graph Infrastructure Latency** (TESEO + Embedding + 3 Neo4j channels + RRF + Resolver + Citation & Topology Expander): **~331 ms**.
+- **Full End-to-End Latency** (including Pydantic grading and generation with `reasoning=False` at ~80 tok/s): **~2.25 s**.
 
 ---
 
-## 🚀 Per Iniziare
+## 🚀 Getting Started
 
-### 1. Prerequisiti
+### 1. Prerequisites
 - **Docker** & **Docker Compose**
 - **Python 3.10+**
-- GPU NVIDIA con supporto **CUDA 12.1** e *NVIDIA Container Toolkit* (fortemente raccomandato; 6 GB+ VRAM)
+- NVIDIA GPU with **CUDA 12.1** support and the *NVIDIA Container Toolkit* (strongly recommended; 6 GB+ VRAM)
 
-### 2. Deploy Infrastruttura Multi-Container
-Avvia i tre container isolati (`neo4j` 5.26 con APOC e GDS, `ollama` con passthrough GPU e `legal-graph-app`):
+### 2. Multi-Container Infrastructure Deployment
+Start the three isolated containers (`neo4j` 5.26 with APOC and GDS, `ollama` with GPU passthrough, and `legal-graph-app`):
 ```bash
 cp .env.example .env    # Windows: copy .env.example .env
 docker compose up -d --build
 ```
-Lo stesso comando vale su **Windows** (Docker Desktop/WSL2) e su **Ubuntu** (Docker Engine). Tre differenze tra i due host:
-- **GPU**: su Ubuntu, oltre a *NVIDIA Container Toolkit*, vanno decommentati i blocchi `deploy.resources` in `docker-compose.yml` (sono su `ollama`, `streamlit` e `jupyter`). Senza GPU il sistema gira comunque, con latenze maggiori.
-- **PyTorch**: l'immagine installa per default le wheel CUDA (`cu121`, ~2,5 GB). Su un host senza NVIDIA conviene `TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu` in `.env` prima del build: scarica ~10 volte meno.
-- **Permessi**: le cartelle `neo4j/data`, `neo4j/logs` e `neo4j/plugins` non sono versionate e su Linux nascono di proprietà di `root`. Se Neo4j non parte per permessi: `sudo chown -R 7474:7474 neo4j/` (su Windows non serve).
+The same command works on **Windows** (Docker Desktop/WSL2) and on **Ubuntu** (Docker Engine). Three differences between the two hosts:
+- **GPU**: on Ubuntu, beyond the *NVIDIA Container Toolkit*, the `deploy.resources` blocks in `docker-compose.yml` must be uncommented (they are on `ollama`, `streamlit` and `jupyter`). Without a GPU the system still runs, with higher latency.
+- **PyTorch**: the image installs the CUDA wheels by default (`cu121`, ~2.5 GB). On a host without NVIDIA, set `TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu` in `.env` before the build: it downloads about 10 times less.
+- **Permissions**: the `neo4j/data`, `neo4j/logs` and `neo4j/plugins` folders are not versioned and on Linux are created owned by `root`. If Neo4j does not start because of permissions: `sudo chown -R 7474:7474 neo4j/` (not needed on Windows).
 
-Sequenza completa su Ubuntu (Docker Engine), host senza GPU:
+Complete sequence on Ubuntu (Docker Engine), host without a GPU:
 ```bash
 cp .env.example .env
 echo 'TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu' >> .env
 docker compose up -d --build
-sudo chown -R 7474:7474 neo4j/    # solo se Neo4j non parte per permessi
-docker compose ps                 # stato dei tre container
+sudo chown -R 7474:7474 neo4j/    # only if Neo4j does not start because of permissions
+docker compose ps                 # status of the three containers
 ```
-La dashboard è poi su `http://localhost:8501`, Neo4j Browser su `http://localhost:7474`.
+The dashboard is then at `http://localhost:8501`, Neo4j Browser at `http://localhost:7474`.
 
-### 3. Ingestione Olistica e Costruzione del Knowledge Graph (Holistic ETL)
-Il comando unificato scarica in modo asincrono, valida con Pydantic V2, esegue il parsing Akoma Ntoso con *Context Injection*, linearizza le tabelle, calcola gli embedding a 1024-d e popola il grafo collegando Normattiva, TESEO, Camera, Senato e Corte Costituzionale:
+### 3. Holistic Ingestion and Knowledge Graph Construction (Holistic ETL)
+The unified command downloads asynchronously, validates with Pydantic V2, runs Akoma Ntoso parsing with *Context Injection*, linearises tables, computes 1024-d embeddings and populates the graph by joining Normattiva, TESEO, Camera, Senate and the Constitutional Court:
 ```bash
-# Sostituisci "appalti" con il dominio o tema normativo desiderato
+# Replace "appalti" with the legal domain or topic you want
 python manage.py build-graph --topic "appalti"
 ```
 
 ---
 
-## 🖥️ Interazione e Spiegabilità (XAI)
+## 🖥️ Interaction and Explainability (XAI)
 
-### Dashboard Web Interattiva (Streamlit)
-Per avviare l'interfaccia grafica *White-Box* orientata all'ergonomia cognitiva forense (con bridge asincrono `nest_asyncio`):
+### Interactive Web Dashboard (Streamlit)
+To start the *White-Box* graphical interface oriented to legal cognitive ergonomics (with an `nest_asyncio` asynchronous bridge):
 ```bash
 python manage.py streamlit
 ```
-La dashboard offre **tre livelli di spiegabilità (Explainable AI)** conformi all'art. 111 Cost. e all'EU AI Act:
-1. **Livello Documentale**: Visualizzazione dei *Super-Chunk*, badge cromatici di canale (`[VECTOR]`, `[BM25]`, `[GRAPH]`, `[CITATION_HOP]`), link URN NIR cliccabili verso Normattiva, score RRF e avvisi di abrogazione.
-2. **Livello Relazionale**: Ispezione delle query Cypher eseguite su Neo4j, archi `:CITES` attraversati e descrittori ontologici TESEO attivati.
-3. **Livello Metacognitivo**: Tracciamento dello `StateGraph` LangGraph, motivazioni del *Retrieval Grader*, eventuali riscritture della query e controlli nella sidebar per studi di ablazione a runtime (`disable_graph`, `disable_bm25`, budget topologico).
+The dashboard offers **three levels of explainability (Explainable AI)** compliant with Art. 111 of the Italian Constitution and the EU AI Act:
+1. **Document level**: display of *Super-Chunks*, colour-coded channel badges (`[VECTOR]`, `[BM25]`, `[GRAPH]`, `[CITATION_HOP]`), clickable NIR URN links to Normattiva, RRF scores and abrogation warnings.
+2. **Relational level**: inspection of the Cypher queries executed on Neo4j, the `:CITES` edges traversed and the TESEO ontological descriptors activated.
+3. **Metacognitive level**: tracing of the LangGraph `StateGraph`, the *Retrieval Grader*'s reasoning, any query rewrites, and sidebar controls for runtime ablation studies (`disable_graph`, `disable_bm25`, topological budget).
 
 ### Command Line Interface (CLI)
-È possibile interrogare direttamente il motore di retrieval e generazione da terminale:
+The retrieval and generation engine can also be queried directly from the terminal:
 ```bash
 python manage.py retrieve --query "Quali sono i limiti al subappalto a cascata nel codice dei contratti pubblici?" --verbose
 ```
-*Opzioni principali:*
-- `--top-k`: Candidati estratti per singolo canale (default: `15`).
-- `--final-k`: Documenti finali dopo fusione RRF e reranking (default: `10`).
-- `--verbose`: Mostra i concetti TESEO estratti, i pesi dei canali e le metriche di espansione.
-- `--full-text`: Visualizza il testo integrale dei Super-Chunk normativi recuperati.
+*Main options:*
+- `--top-k`: candidates retrieved per channel (default: `15`).
+- `--final-k`: final documents after RRF fusion and reranking (default: `10`).
+- `--verbose`: shows the extracted TESEO concepts, channel weights and expansion metrics.
+- `--full-text`: displays the full text of the retrieved Super-Chunks.
 
 ---
 
-## 📂 Struttura del Progetto
+## 📂 Project Structure
 
 ```text
 ├── src/
-│   ├── config.py                  # Configurazione centralizzata e iperparametri congelati (.env)
-│   ├── logging_config.py          # Logging strutturato dell'applicazione
-│   ├── ingestion/                 # Client asincroni (Normattiva 7-stati, SPARQL TESEO/Camera/Senato, Consulta)
-│   │   ├── async_normattiva_client.py  # Macchina a stati di polling, backoff e circuit breaker
-│   │   ├── async_teseo_client.py       # Estrazione SPARQL paginata SKOS/RDF del Thesaurus
+│   ├── config.py                  # Centralised configuration and frozen hyperparameters (.env)
+│   ├── logging_config.py          # Structured application logging
+│   ├── ingestion/                 # Asynchronous clients (Normattiva 7-state, TESEO/Camera/Senate SPARQL, Consulta)
+│   │   ├── async_normattiva_client.py  # Polling state machine, backoff and circuit breaker
+│   │   ├── async_teseo_client.py       # Paginated SKOS/RDF SPARQL extraction of the Thesaurus
 │   │   ├── async_camera_client.py      # Iter Legis via Linked Open Data (Camera)
-│   │   ├── async_senato_scraper.py     # Iter Legis via Linked Open Data (Senato)
-│   │   ├── async_corte_cost_client.py  # Sindacato di legittimità della Corte Costituzionale
-│   │   ├── async_eurlex_client.py      # Atti dell'Unione Europea (EUR-Lex)
-│   │   └── neo4j_loader.py             # Caricamenti transazionali MERGE idempotenti
-│   ├── parsing/                   # Pipeline deterministica XML Akoma Ntoso 3.0 / NIR 2.2
-│   │   ├── parser.py              # Orchestratore AknParser con fallback di encoding
-│   │   ├── namespaces.py          # Risoluzione dinamica dei dialetti XML (OASIS, CSD03, NIR)
-│   │   ├── meta_parser.py         # Estrazione metadati FRBR, URN NIR, ELI e intervalli di vigenza
-│   │   ├── body_parser.py         # Visita DFS, Context Injection e linearizzazione duale tabelle
-│   │   ├── edge_extractor.py      # Graph discovery deterministico (:CITES, :MODIFIES)
-│   │   ├── teseo_matcher.py       # Fast Ontology Matching con automa Aho-Corasick in tempo lineare
-│   │   ├── vector_engine.py       # Embedding densi dei chunk e istruzione asimmetrica lato query
-│   │   ├── transformers.py        # Mappatura dataset esterni in DTO e arricchimento in streaming
-│   │   └── models.py              # DTO Pydantic V2 (GraphNodeDTO, FRBRMetadata, EdgeType)
-│   ├── rag/                       # Motore di Retrieval Ibrido e Orchestrazione Agentica
-│   │   ├── engine.py              # Macchina a stati finiti ciclica (StateGraph LangGraph)
-│   │   ├── models.py              # Definizione tipizzata dello stato immutabile (RagState a 24 campi)
-│   │   ├── query_analyzer.py      # Estrazione concetti TESEO e calcolo embedding asimmetrico
-│   │   ├── retriever.py           # Fan-out asincrono su Neo4j (HNSW Vector, Lucene BM25, TESEO Graph)
-│   │   ├── fusion.py              # Deduplicazione di canale, Weighted RRF (k=60), Abrogation Marking e Super-Chunking
-│   │   ├── reranker.py            # Riordinamento candidati e protezione pavimento (PRIORITY_BASE_CHUNKS)
-│   │   ├── resolver.py            # Compilatore neuro-simbolico regex -> URN NIR e lookup diretto
-│   │   ├── expander.py            # CitationExpander multi-hop (:CITES, Hop=1) guidato da embedding
-│   │   ├── topology_expander.py   # Espansione contestuale su commi contigui (:NEXT) e rubriche (:PART_OF)
-│   │   ├── evaluator.py           # Retrieval Grader (T=0.0) e Query Rewriter (T=0.3) del loop agentico
-│   │   ├── supervisor.py          # Agente ReAct LangGraph con i tool di retrieval
-│   │   ├── think_filter.py        # Rimozione dei blocchi <think> dai completamenti del modello
-│   │   ├── generator.py           # Sintesi grounded (Direct Stuffing 64k char, Map-Reduce fallback)
-│   │   └── llm_factory.py         # Gestione istanze Ollama locali (Qwen3.5:4b, reasoning=False)
+│   │   ├── async_senato_scraper.py     # Iter Legis via Linked Open Data (Senate)
+│   │   ├── async_corte_cost_client.py  # Constitutional review of the Corte Costituzionale
+│   │   ├── async_eurlex_client.py      # European Union acts (EUR-Lex)
+│   │   └── neo4j_loader.py             # Idempotent transactional MERGE loads
+│   ├── parsing/                   # Deterministic XML pipeline, Akoma Ntoso 3.0 / NIR 2.2
+│   │   ├── parser.py              # AknParser orchestrator with encoding fallback
+│   │   ├── namespaces.py          # Dynamic resolution of XML dialects (OASIS, CSD03, NIR)
+│   │   ├── meta_parser.py         # FRBR metadata, NIR URN, ELI and validity interval extraction
+│   │   ├── body_parser.py         # DFS traversal, Context Injection and dual table linearisation
+│   │   ├── edge_extractor.py      # Deterministic graph discovery (:CITES, :MODIFIES)
+│   │   ├── teseo_matcher.py       # Fast ontology matching with an Aho-Corasick automaton in linear time
+│   │   ├── vector_engine.py       # Dense chunk embeddings and asymmetric query-side instruction
+│   │   ├── transformers.py        # Mapping of external datasets into DTOs and streaming enrichment
+│   │   └── models.py              # Pydantic V2 DTOs (GraphNodeDTO, FRBRMetadata, EdgeType)
+│   ├── rag/                       # Hybrid Retrieval Engine and Agentic Orchestration
+│   │   ├── engine.py              # Cyclic finite state machine (LangGraph StateGraph)
+│   │   ├── models.py              # Typed definition of the immutable state (RagState with 24 fields)
+│   │   ├── query_analyzer.py      # TESEO concept extraction and asymmetric embedding computation
+│   │   ├── retriever.py           # Asynchronous fan-out on Neo4j (HNSW Vector, Lucene BM25, TESEO Graph)
+│   │   ├── fusion.py              # Channel deduplication, Weighted RRF (k=60), Abrogation Marking and Super-Chunking
+│   │   ├── reranker.py            # Candidate reordering and floor protection (PRIORITY_BASE_CHUNKS)
+│   │   ├── resolver.py            # Neuro-symbolic compiler: regex -> NIR URN and direct lookup
+│   │   ├── expander.py            # Embedding-guided multi-hop CitationExpander (:CITES, Hop=1)
+│   │   ├── topology_expander.py   # Contextual expansion onto contiguous paragraphs (:NEXT) and headings (:PART_OF)
+│   │   ├── evaluator.py           # Retrieval Grader (T=0.0) and Query Rewriter (T=0.3) of the agentic loop
+│   │   ├── supervisor.py          # LangGraph ReAct agent with the retrieval tools
+│   │   ├── think_filter.py        # Removal of <think> blocks from model completions
+│   │   ├── generator.py           # Grounded synthesis (Direct Stuffing 64k chars, Map-Reduce fallback)
+│   │   └── llm_factory.py         # Local Ollama instance management (Qwen3.5:4b, reasoning=False)
 │   └── ui/
-│       ├── app.py                 # Dashboard XAI a tre livelli con bridge nest_asyncio
-│       ├── components.py          # Rendering di documenti recuperati, badge e tracce XAI
-│       ├── rag_bridge.py          # Ponte asincrono/sincrono per lo streaming in Streamlit
-│       └── style.css              # Foglio di stile della dashboard
-├── scripts/                       # Suite di validazione, benchmark (Classi A, B, C) e diagnostica (diagnose_multihop.py)
-├── data/                          # Cache locale pacchetti XML, ontologie RDF/Turtle (.ttl) e Golden Dataset
-├── docker-compose.yml             # Orchestrazione container (Neo4j 5.26, Ollama CUDA, App)
-└── manage.py                      # Entrypoint CLI unificato per ETL, retrieval e avvio UI
+│       ├── app.py                 # Three-level XAI dashboard with the nest_asyncio bridge
+│       ├── components.py          # Rendering of retrieved documents, badges and XAI traces
+│       ├── rag_bridge.py          # Asynchronous/synchronous bridge for Streamlit streaming
+│       └── style.css              # Dashboard stylesheet
+├── scripts/                       # Validation suite, benchmarks (classes A, B, C) and diagnostics (diagnose_multihop.py)
+├── data/                          # Local cache of XML packages, RDF/Turtle ontologies (.ttl) and the Golden Dataset
+├── docker-compose.yml             # Container orchestration (Neo4j 5.26, Ollama CUDA, App)
+└── manage.py                      # Unified CLI entrypoint for ETL, retrieval and UI startup
 ```
