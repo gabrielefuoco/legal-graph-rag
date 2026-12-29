@@ -2,12 +2,15 @@
 
 *Retrieval-Augmented Generation (RAG) systems for the Italian legal domain: knowledge graph, vector search, agentic orchestration and generative AI*
 
-![Python](https://img.shields.io/badge/Python-3.10%2B-blue)
-![Neo4j](https://img.shields.io/badge/Database-Neo4j%205.26-008CC1)
-![LLM](https://img.shields.io/badge/LLM-Qwen3.5%3A4b%20(Ollama)-orange)
-![Embeddings](https://img.shields.io/badge/Embeddings-qwen3--embedding%3A0.6b%20(1024--d)-green)
-![Architecture](https://img.shields.io/badge/Orchestration-LangGraph-purple)
-![Deployment](https://img.shields.io/badge/Deploy-100%25%20On--Premise%20%2F%20Air--Gapped-success)
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3776AB?style=for-the-badge&amp;logo=python&amp;logoColor=white" alt="Python" />
+  <img src="https://img.shields.io/badge/LangGraph-1C3C3C?style=for-the-badge&amp;logo=langgraph&amp;logoColor=white" alt="LangGraph" />
+  <img src="https://img.shields.io/badge/Neo4j-4581C3?style=for-the-badge&amp;logo=neo4j&amp;logoColor=white" alt="Neo4j" />
+  <img src="https://img.shields.io/badge/Ollama-000000?style=for-the-badge&amp;logo=ollama&amp;logoColor=white" alt="Ollama" /><br/>
+  <img src="https://img.shields.io/badge/Pydantic-E92063?style=flat-square&amp;logo=pydantic&amp;logoColor=white" alt="Pydantic" />
+  <img src="https://img.shields.io/badge/Streamlit-FF4B4B?style=flat-square&amp;logo=streamlit&amp;logoColor=white" alt="Streamlit" />
+  <img src="https://img.shields.io/badge/Docker-2496ED?style=flat-square&amp;logo=docker&amp;logoColor=white" alt="Docker" />
+</p>
 
 **Legal GraphRAG** is a neuro-symbolic *Modular RAG* framework built specifically for Italian legislation (*Civil Law*). It answers the four structural limits of *Naive RAG* in the legal domain — loss of hierarchical context, lexical gap, blindness to cross-references, and in-force amnesia — by unifying, inside a single transactional engine on **Neo4j**, the formal representation of legal acts (**Akoma Ntoso / NIR** and the **FRBR** model), the institutional controlled vocabulary (**Thesaurus TESEO** of the Senate), dense vector search (**HNSW**) and lexical search (**BM25**), orchestrated by a self-reflective agentic loop on **LangGraph**.
 
